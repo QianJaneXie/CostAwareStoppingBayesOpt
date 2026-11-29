@@ -28,7 +28,7 @@ class LogExpectedImprovementWithCost(AnalyticAcquisitionFunction):
         cost: Optional[Callable] = None,
         cost_exponent: Union[float, Tensor] = 1.0,
         unknown_cost: bool = False,
-        inverse_cost: bool = True
+        inverse_cost: bool = False
     ):
         r"""Logarithm of Single-outcome/Two-outcome ExpectedImprovementWithCost (analytic).
         Args:
@@ -39,7 +39,13 @@ class LogExpectedImprovementWithCost(AnalyticAcquisitionFunction):
                 the best function value observed so far (assumed noiseless).
             maximize: If True, consider the problem a maximization problem.
             unknown_cost: If True, consider the problem an unknown-cost problem.
-            inverse_cost: If True, consider -lnE[1/c(x)] for the unknown-cost scenario; otherwise, consider lnE[c(x)] for the unknown-cost scenario.
+            inverse_cost: Only used when unknown_cost=True. Defaults to False
+                (LogEIPC-exp), returning LogEI - log(E[c(x)^cost_exponent]).
+                Set True for LogEIPC-inv, returning
+                LogEI + log(E[c(x)^(-cost_exponent)]), the previous default.
+                With cost_exponent=1, the exp variant uses E[c(x)] and matches
+                the expected-cost PBGI/LogEIPC stopping rule. For other exponents,
+                E[c(x)^cost_exponent] is not E[c(x)]^cost_exponent.
         """
         # use AcquisitionFunction constructor to avoid check for objective
         super(AnalyticAcquisitionFunction, self).__init__(model=model)
@@ -66,9 +72,11 @@ class LogExpectedImprovementWithCost(AnalyticAcquisitionFunction):
                 u = -u
             log_ei = _log_ei_helper(u) + std_obj.log()  # (b) x 1
             if self.inverse_cost:
-                log_c = self.cost_exponent * means[..., 1] - 0.5 * (torch.square(self.cost_exponent) * vars[..., 1])  # E[1/c(x)]^{-1} using MGF
+                # -log(E[c(x)^(-cost_exponent)]) under a log-normal cost.
+                log_c = self.cost_exponent * means[..., 1] - 0.5 * (torch.square(self.cost_exponent) * vars[..., 1])
             else:
-                log_c = self.cost_exponent * means[..., 1] + 0.5 * (torch.square(self.cost_exponent) * vars[..., 1])  # E[c(x)] using MGF
+                # log(E[c(x)^cost_exponent]) under a log-normal cost.
+                log_c = self.cost_exponent * means[..., 1] + 0.5 * (torch.square(self.cost_exponent) * vars[..., 1])
             log_ei_puc = log_ei - log_c  # (b) x 1
             return log_ei_puc.squeeze(dim=-1)
         else:
